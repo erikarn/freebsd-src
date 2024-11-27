@@ -113,6 +113,13 @@ rtwn_key_alloc(struct ieee80211vap *vap, struct ieee80211_key *k,
 	struct rtwn_softc *sc = vap->iv_ic->ic_softc;
 	int i, start;
 
+	/*
+	 * TODO: if MFP and CCMP, then straight up swcrypt on both group
+	 * and unicast keys until we know which chipsets do CCMP+MFP right.
+	 * (and I am not sure if the firmware encrypts self-gen mgmt
+	 * frames..)
+	 */
+
 	if (ieee80211_is_key_global(vap, k)) {
 		*keyix = ieee80211_crypto_get_key_wepidx(vap, k);
 		if (sc->sc_hwcrypto != RTWN_CRYPTO_FULL)
@@ -137,8 +144,19 @@ rtwn_key_alloc(struct ieee80211vap *vap, struct ieee80211_key *k,
 
 	/*
 	 * IGTK encryption/decryption are handled in software.
+	 * Don't allocate a keyix at all.
 	 */
 	if (ieee80211_is_key_igtk(vap, k)) {
+		k->wk_flags |= IEEE80211_KEY_SWCRYPT;
+		*keyix = IEEE80211_KEYIX_NONE;
+		goto end;
+	}
+
+	/* Do MFP + CCMP in software */
+	if ((k->wk_cipher->ic_cipher == IEEE80211_CIPHER_AES_CCM) &&
+	    (k->wk_flags & IEEE80211_KEY_MFP)) {
+		device_printf(sc->sc_dev,
+		    "%s: called; CCMP+MFP; doing sw encrypt\n", __func__);
 		k->wk_flags |= IEEE80211_KEY_SWCRYPT;
 		*keyix = 0;
 		goto end;

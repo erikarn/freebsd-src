@@ -242,6 +242,9 @@ rtwn_attach(struct rtwn_softc *sc)
 		    IEEE80211_CRYPTO_AES_CCM;
 	}
 
+	/* Enable MFP + GCM-128 (since that REALLY should just work here..) */
+	ic->ic_caps |= IEEE80211_C_MFP;
+
 	ic->ic_htcaps =
 	      IEEE80211_HTCAP_SHORTGI20		/* short GI in 20MHz */
 	    | IEEE80211_HTCAP_MAXAMSDU_3839	/* max A-MSDU length */
@@ -285,6 +288,7 @@ rtwn_attach(struct rtwn_softc *sc)
 	/* XXX TODO: setup regdomain if R92C_CHANNEL_PLAN_BY_HW bit is set. */
 
 	ieee80211_ifattach(ic);
+
 	ic->ic_raw_xmit = rtwn_raw_xmit;
 	ic->ic_scan_start = rtwn_scan_start;
 	sc->sc_scan_curchan = ic->ic_scan_curchan;
@@ -309,7 +313,8 @@ rtwn_attach(struct rtwn_softc *sc)
 	/* Note: this has to happen AFTER ieee80211_ifattach() */
 	ieee80211_set_software_ciphers(ic, IEEE80211_CRYPTO_WEP |
 	    IEEE80211_CRYPTO_TKIP | IEEE80211_CRYPTO_AES_CCM |
-	    IEEE80211_CRYPTO_AES_GCM_128);
+	    IEEE80211_CRYPTO_AES_GCM_128 | IEEE80211_CRYPTO_BIP_CMAC_128 |
+	    IEEE80211_CRYPTO_BIP_GMAC_128);
 
 	rtwn_postattach(sc);
 	rtwn_radiotap_attach(sc);
