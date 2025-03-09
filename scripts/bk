@@ -1,0 +1,8 @@
+#!/bin/sh -e
+
+WORKDIR=/data/1/adrian/build/freebsd-router
+REPODIR=/data/1/freebsd/router/pkgs/
+
+env MAKEOBJDIRPREFIX=${WORKDIR}/freebsd-obj \
+    make -s -j12 buildkernel KERNCONF=GENERIC
+

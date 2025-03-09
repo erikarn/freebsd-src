@@ -6,7 +6,3 @@ REPODIR=/data/1/freebsd/router/pkgs/
 env MAKEOBJDIRPREFIX=${WORKDIR}/freebsd-obj \
     make -s -j12 buildworld buildkernel KERNCONF=GENERIC
 
-mkdir -p ${REPODIR}
-env MAKEOBJDIRPREFIX=${WORKDIR}/freebsd-obj \
-    REPODIR=${REPODIR} \
-    make -s -j12 packages
