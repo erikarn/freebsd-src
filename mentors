@@ -1,4 +1,4 @@
-# A list of current mentee login names and their mentors.  This list is not 
+# A list of current mentee login names and their mentors.  This list is not
 # used for anything, but serves as a place to commit to in order to
 # "release" a mentee from mentorship since svn cannot do forced commits.
 
@@ -21,7 +21,7 @@ js		asomers
 kfv		dteske		Co-mentor: fuz
 oh		manu
 osamaabb	cperciva	Co-mentor: akiyano
-mchoo		jhb
+mchoo		jhb		Co-mentor: olce
 nprice		adrian
 ram		ken		Co-mentor: mav
 ray		imp		Co-mentor: glebius
