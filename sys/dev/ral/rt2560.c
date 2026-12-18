@@ -1749,6 +1749,11 @@ rt2560_tx_data(struct rt2560_softc *sc, struct mbuf *m0,
 		rate = ieee80211_node_get_txrate_dot11rate(ni);
 	}
 
+	/*
+	 * Assign sequence number - must be done in lock step with
+	 * and before cipher encapsulation.
+	 */
+	ieee80211_output_seqno_assign(ni, -1, m0);
 	if (wh->i_fc[1] & IEEE80211_FC1_PROTECTED) {
 		k = ieee80211_crypto_encap(ni, m0);
 		if (k == NULL) {
