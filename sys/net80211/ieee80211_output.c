@@ -1032,13 +1032,6 @@ ieee80211_mgmt_output(struct ieee80211_node *ni, struct mbuf *m, int type,
 
 	IEEE80211_TX_LOCK(ic);
 
-	/*
-	 * TODO: check if node has MFP and this action frame
-	 * requires encryption (and check unicast/group TX too.)
-	 *
-	 * At least the HT action frames (addba, etc) are
-	 * being sent without encryption enabled here.
-	 */
 
 	wh = mtod(m, struct ieee80211_frame *);
 	ieee80211_send_setup(ni, m,
@@ -1049,6 +1042,31 @@ ieee80211_mgmt_output(struct ieee80211_node *ni, struct mbuf *m, int type,
 		    "encrypting frame (%s)", __func__);
 		wh->i_fc[1] |= IEEE80211_FC1_PROTECTED;
 	}
+
+	/*
+	 * TODO: check if node has MFP and this action frame
+	 * requires encryption (and check unicast/group TX too.)
+	 *
+	 * At least the HT action frames (addba, etc) are
+	 * being sent without encryption enabled here.
+	 *
+	 * TODO: this absolutely isn't enough for everything; right now
+	 * the goal is to demonstrate end to end action frame encryption;
+	 * but sending broadcast frames will require extra bits appended
+	 * to the end (eg the MFP/BIP IE).
+	 */
+	if (ieee80211_mgmt_check_require_mfp_encrypt(ni, m)) {
+		/*
+		 * Note: the raw path doesn't encrypt based soley on
+		 * whether FC1_PROTECTED is set, it checks the BPF_CRYPTO
+		 * flag.
+		 */
+		params->ibp_flags |= IEEE80211_BPF_CRYPTO;
+		IEEE80211_NOTE_MAC(vap, IEEE80211_MSG_AUTH, wh->i_addr1,
+		    "encrypting frame (%s)", __func__);
+		wh->i_fc[1] |= IEEE80211_FC1_PROTECTED;
+	}
+
 	m->m_flags |= M_ENCAP;		/* mark encapsulated */
 
 	KASSERT(type != IEEE80211_FC0_SUBTYPE_PROBE_RESP, ("probe response?"));
