@@ -888,6 +888,8 @@ bool	ieee80211_mgmt_action_mfp_robust(struct ieee80211_node *ni,
 	    const struct mbuf *m0);
 bool	ieee80211_mgmt_action_mfp_group_privacy(struct ieee80211_node *ni,
 	    const struct mbuf *m0);
+bool	ieee80211_mgmt_check_require_mfp_encrypt(struct ieee80211_node *ni,
+	    const struct mbuf *m0);
 
 /* Note: this is in ieee80211_hostap.c, it needs to be moved out */
 int	ieee80211_parse_rsn(struct ieee80211vap *vap, const uint8_t *frm,
