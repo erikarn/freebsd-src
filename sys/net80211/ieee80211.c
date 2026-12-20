@@ -2930,6 +2930,42 @@ ieee80211_mgmt_action_mfp_group_privacy(struct ieee80211_node *ni,
 	return false;
 }
 
+/*
+ * Temporary routine to see if encryption is required for mgmt frames.
+ *
+ * This only encrypts the BA req/resp action exchange.
+ */
+bool
+ieee80211_mgmt_check_require_mfp_encrypt(struct ieee80211_node *ni,
+    const struct mbuf *m0)
+{
+	const struct ieee80211_frame *wh;
+	int dir, type, subtype;
+
+	if ((ni->ni_flags & IEEE80211_NODE_MFP) == 0)
+		return false;
+
+	wh = mtod(m0, const struct ieee80211_frame *);
+	dir = wh->i_fc[1] & IEEE80211_FC1_DIR_MASK;
+	type = wh->i_fc[0] & IEEE80211_FC0_TYPE_MASK;
+	subtype = wh->i_fc[0] & IEEE80211_FC0_SUBTYPE_MASK;
+
+	(void) dir;
+
+	if (type != IEEE80211_FC0_TYPE_MGT)
+		return (false);
+
+	switch (subtype) {
+	case IEEE80211_FC0_SUBTYPE_ACTION:
+	case IEEE80211_FC0_SUBTYPE_ACTION_NOACK:
+		return ieee80211_mgmt_action_mfp_robust(ni, m0);
+	default:
+		return false;
+	}
+
+	return false;
+}
+
 
 bool
 ieee80211_mgmt_verify_mfp(struct ieee80211_node *ni,
