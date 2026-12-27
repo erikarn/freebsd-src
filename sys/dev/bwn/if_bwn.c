@@ -4747,6 +4747,18 @@ bwn_mac_write_bssid(struct bwn_mac *mac)
 		tmp |= (uint32_t) (mac_bssid[i + 3]) << 24;
 		bwn_ram_write(mac, 0x20 + i, tmp);
 	}
+
+	/*
+	 * The microcode sends Block-ACKs from a template and expects the
+	 * driver to fill in the transmitter address, our MAC address
+	 * (brcmsmac brcms_c_ampdu_macaddr_upd()).  Without it the BAs carry
+	 * TA 00:00:00:00:00:00, which the AP does not accept.
+	 */
+	bwn_ram_write(mac, BWN_T_BA_TPL_BASE + BWN_T_BA_TPL_TA,
+	    mac_bssid[0] | (mac_bssid[1] << 8) | (mac_bssid[2] << 16) |
+	    ((uint32_t)mac_bssid[3] << 24));
+	bwn_ram_write(mac, BWN_T_BA_TPL_BASE + BWN_T_BA_TPL_TA + 4,
+	    mac_bssid[4] | (mac_bssid[5] << 8));
 }
 
 static void
