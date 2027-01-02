@@ -43,7 +43,7 @@ struct bwn_c32 {
 	    ((((value) >> 15) + 1) >> 1) :		\
 	    -((((-(value)) >> 15) + 1) >> 1))
 
-static const uint32_t bwn_arctg[] = {
+static const int32_t bwn_arctg[] = {
     2949120, 1740967, 919879, 466945, 234379, 117304, 58666, 29335, 14668,
     7334, 3667, 1833, 917, 458, 229, 115, 57, 29,
 };
@@ -55,7 +55,7 @@ bwn_cordic(int theta)
 	uint8_t i;
 	int32_t tmp;
 	int8_t signx = 1;
-	uint32_t angle = 0;
+	int32_t angle = 0;
 	struct bwn_c32 ret = { .i = 39797, .q = 0, };
 
 	while (theta > (180 << 16))
