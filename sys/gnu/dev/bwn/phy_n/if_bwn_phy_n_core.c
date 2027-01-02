@@ -3447,10 +3447,11 @@ static int bwn_nphy_workarounds_rev3plus(struct bwn_mac *mac)
 
 	/* N PHY WAR TX Chain Update with hw_phytxchain as argument */
 
-	if ((sc->sc_board_info.board_flags2 & BHND_BFL2_APLL_WAR &&
-	     bwn_current_band(mac) == BWN_BAND_5G) ||
-	    (sc->sc_board_info.board_flags2 & BHND_BFL2_GPLL_WAR2 &&
-	     bwn_current_band(mac) == BWN_BAND_2G))
+	if ((bwn_current_band(mac) == BWN_BAND_5G &&
+	     (sc->sc_board_info.board_flags2 & BHND_BFL2_APLL_WAR)) ||
+	    (bwn_current_band(mac) == BWN_BAND_2G &&
+	     (sc->sc_board_info.board_flags2 &
+	      (BHND_BFL2_GPLL_WAR | BHND_BFL2_GPLL_WAR2))))
 		tmp32 = 0x00088888;
 	else
 		tmp32 = 0x88888888;
