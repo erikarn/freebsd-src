@@ -164,6 +164,8 @@ static struct ieee80211vap *bwn_vap_create(struct ieee80211com *,
 static void	bwn_vap_delete(struct ieee80211vap *);
 static void	bwn_stop(struct bwn_softc *);
 static void	bwn_snd_flush(struct bwn_softc *, struct ieee80211vap *);
+static void	bwn_fail_stop(struct bwn_softc *, struct bwn_mac *);
+static struct bwn_mac *bwn_curmac(struct bwn_softc *, int);
 static int	bwn_core_forceclk(struct bwn_mac *, bool);
 static int	bwn_core_init(struct bwn_mac *);
 static void	bwn_core_start(struct bwn_mac *);
@@ -850,7 +852,7 @@ static int
 bwn_detach(device_t dev)
 {
 	struct bwn_softc *sc = device_get_softc(dev);
-	struct bwn_mac *mac = sc->sc_curmac;
+	struct bwn_mac *mac = TAILQ_FIRST(&sc->sc_maclist);
 	struct ieee80211com *ic = &sc->sc_ic;
 
 	sc->sc_flags |= BWN_FLAG_INVALID;
@@ -977,10 +979,27 @@ bwn_transmit(struct ieee80211com *ic, struct mbuf *m)
 	return (0);
 }
 
+/*
+ * The current MAC if it is at least in the given state, else NULL.
+ * sc_curmac is NULL after a failed core init: the core may be in reset
+ * then, and a register access hangs the machine.  It is set, cleared and
+ * used with the lock held.
+ */
+static struct bwn_mac *
+bwn_curmac(struct bwn_softc *sc, int status)
+{
+	struct bwn_mac *mac = sc->sc_curmac;
+
+	BWN_ASSERT_LOCKED(sc);
+
+	if (mac == NULL || mac->mac_status < status)
+		return (NULL);
+	return (mac);
+}
+
 static void
 bwn_start(struct bwn_softc *sc)
 {
-	struct bwn_mac *mac = sc->sc_curmac;
 	struct ieee80211_frame *wh;
 	struct ieee80211_node *ni;
 	struct ieee80211_key *k;
@@ -988,8 +1007,8 @@ bwn_start(struct bwn_softc *sc)
 
 	BWN_ASSERT_LOCKED(sc);
 
-	if ((sc->sc_flags & BWN_FLAG_RUNNING) == 0 || mac == NULL ||
-	    mac->mac_status < BWN_MAC_STATUS_STARTED)
+	if ((sc->sc_flags & BWN_FLAG_RUNNING) == 0 ||
+	    bwn_curmac(sc, BWN_MAC_STATUS_STARTED) == NULL)
 		return;
 
 	while ((m = mbufq_dequeue(&sc->sc_snd)) != NULL) {
@@ -1869,16 +1888,15 @@ bwn_raw_xmit(struct ieee80211_node *ni, struct mbuf *m,
 {
 	struct ieee80211com *ic = ni->ni_ic;
 	struct bwn_softc *sc = ic->ic_softc;
-	struct bwn_mac *mac = sc->sc_curmac;
 	int error;
 
+	BWN_LOCK(sc);
 	if ((sc->sc_flags & BWN_FLAG_RUNNING) == 0 ||
-	    mac->mac_status < BWN_MAC_STATUS_STARTED) {
+	    bwn_curmac(sc, BWN_MAC_STATUS_STARTED) == NULL) {
+		BWN_UNLOCK(sc);
 		m_freem(m);
 		return (ENETDOWN);
 	}
-
-	BWN_LOCK(sc);
 	if (bwn_tx_isfull(sc, m)) {
 		m_freem(m);
 		BWN_UNLOCK(sc);
@@ -1907,10 +1925,9 @@ bwn_updateslot(struct ieee80211com *ic)
 	struct bwn_mac *mac;
 
 	BWN_LOCK(sc);
-	if (sc->sc_flags & BWN_FLAG_RUNNING) {
-		mac = (struct bwn_mac *)sc->sc_curmac;
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac != NULL)
 		bwn_set_slot_time(mac, IEEE80211_GET_SLOTTIME(ic));
-	}
 	BWN_UNLOCK(sc);
 }
 
@@ -1925,11 +1942,11 @@ static void
 bwn_update_promisc(struct ieee80211com *ic)
 {
 	struct bwn_softc *sc = ic->ic_softc;
-	struct bwn_mac *mac = sc->sc_curmac;
+	struct bwn_mac *mac;
 
 	BWN_LOCK(sc);
-	mac = sc->sc_curmac;
-	if (mac != NULL && mac->mac_status >= BWN_MAC_STATUS_INITED) {
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac != NULL) {
 		if (ic->ic_promisc > 0)
 			sc->sc_filters |= BWN_MACCTL_PROMISC;
 		else
@@ -1946,7 +1963,7 @@ static int
 bwn_wme_update(struct ieee80211com *ic)
 {
 	struct bwn_softc *sc = ic->ic_softc;
-	struct bwn_mac *mac = sc->sc_curmac;
+	struct bwn_mac *mac;
 	struct chanAccParams chp;
 	struct wmeParams *wmep;
 	int i;
@@ -1954,8 +1971,8 @@ bwn_wme_update(struct ieee80211com *ic)
 	ieee80211_wme_ic_getparams(ic, &chp);
 
 	BWN_LOCK(sc);
-	mac = sc->sc_curmac;
-	if (mac != NULL && mac->mac_status >= BWN_MAC_STATUS_INITED) {
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac != NULL) {
 		bwn_mac_suspend(mac);
 		for (i = 0; i < N(sc->sc_wmeParams); i++) {
 			wmep = &chp.cap_wmeParams[i];
@@ -1974,8 +1991,8 @@ bwn_scan_start(struct ieee80211com *ic)
 	struct bwn_mac *mac;
 
 	BWN_LOCK(sc);
-	mac = sc->sc_curmac;
-	if (mac != NULL && mac->mac_status >= BWN_MAC_STATUS_INITED) {
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac != NULL) {
 		sc->sc_filters |= BWN_MACCTL_BEACON_PROMISC;
 		bwn_set_opmode(mac);
 		/* disable CFP update during scan */
@@ -1991,8 +2008,8 @@ bwn_scan_end(struct ieee80211com *ic)
 	struct bwn_mac *mac;
 
 	BWN_LOCK(sc);
-	mac = sc->sc_curmac;
-	if (mac != NULL && mac->mac_status >= BWN_MAC_STATUS_INITED) {
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac != NULL) {
 		sc->sc_filters &= ~BWN_MACCTL_BEACON_PROMISC;
 		bwn_set_opmode(mac);
 		bwn_hf_write(mac, bwn_hf_read(mac) & ~BWN_HF_SKIP_CFP_UPDATE);
@@ -2004,15 +2021,18 @@ static void
 bwn_set_channel(struct ieee80211com *ic)
 {
 	struct bwn_softc *sc = ic->ic_softc;
-	struct bwn_mac *mac = sc->sc_curmac;
-	struct bwn_phy *phy = &mac->mac_phy;
+	struct bwn_mac *mac;
+	struct bwn_phy *phy;
 	int chan, error;
 
 	BWN_LOCK(sc);
 
 	error = bwn_switch_band(sc, ic->ic_curchan);
-	if (error)
+	/* The band switch may have changed or lost the current MAC. */
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (error || mac == NULL)
 		goto fail;
+	phy = &mac->mac_phy;
 	bwn_mac_suspend(mac);
 	bwn_set_txretry(mac, BWN_RETRY_SHORT, BWN_RETRY_LONG);
 	bwn_set_slot_time(mac, IEEE80211_GET_SLOTTIME(ic));
@@ -2121,11 +2141,16 @@ bwn_init(struct bwn_softc *sc)
 	sc->sc_beacons[0] = sc->sc_beacons[1] = 0;
 	sc->sc_rf_enabled = 1;
 
+	/* Try again after a failed core init. */
+	if (sc->sc_curmac == NULL)
+		sc->sc_curmac = TAILQ_FIRST(&sc->sc_maclist);
 	mac = sc->sc_curmac;
 	if (mac->mac_status == BWN_MAC_STATUS_UNINIT) {
 		error = bwn_core_init(mac);
-		if (error != 0)
+		if (error != 0) {
+			sc->sc_curmac = NULL;
 			return (error);
+		}
 	}
 	if (mac->mac_status == BWN_MAC_STATUS_INITED)
 		bwn_core_start(mac);
@@ -2151,19 +2176,20 @@ bwn_stop(struct bwn_softc *sc)
 
 	DPRINTF(sc, BWN_DEBUG_RESET, "%s: called\n", __func__);
 
-	if (mac->mac_status >= BWN_MAC_STATUS_INITED) {
+	if (bwn_curmac(sc, BWN_MAC_STATUS_INITED) != NULL) {
 		/* XXX FIXME opmode not based on VAP */
 		bwn_set_opmode(mac);
 		bwn_set_macaddr(mac);
 	}
 
-	if (mac->mac_status >= BWN_MAC_STATUS_STARTED)
+	if (bwn_curmac(sc, BWN_MAC_STATUS_STARTED) != NULL)
 		bwn_core_stop(mac);
 
 	callout_stop(&sc->sc_led_blink_ch);
 	sc->sc_led_blinking = 0;
 
-	bwn_core_exit(mac);
+	if (mac != NULL)
+		bwn_core_exit(mac);
 	sc->sc_rf_enabled = 0;
 
 	sc->sc_flags &= ~BWN_FLAG_RUNNING;
@@ -5018,14 +5044,16 @@ bwn_switch_band(struct bwn_softc *sc, struct ieee80211_channel *chan)
 		device_printf(sc->sc_dev, "Could not find a device\n");
 		return (ENODEV);
 	}
-	if (up_dev == sc->sc_curmac && sc->sc_curmac->mac_phy.gmode == gmode)
+	down_dev = sc->sc_curmac;
+	if (down_dev == NULL)
+		return (ENXIO);
+	if (up_dev == down_dev && down_dev->mac_phy.gmode == gmode)
 		return (0);
 
 	DPRINTF(sc, BWN_DEBUG_RF | BWN_DEBUG_PHY | BWN_DEBUG_RESET,
 	    "switching to %s-GHz band\n",
 	    IEEE80211_IS_CHAN_2GHZ(chan) ? "2" : "5");
 
-	down_dev = sc->sc_curmac;
 	status = down_dev->mac_status;
 	if (status >= BWN_MAC_STATUS_STARTED)
 		bwn_core_stop(down_dev);
@@ -5055,8 +5083,32 @@ bwn_switch_band(struct bwn_softc *sc, struct ieee80211_channel *chan)
 
 	return (0);
 fail:
-	sc->sc_curmac = NULL;
+	bwn_fail_stop(sc, up_dev);
 	return (err);
+}
+
+/*
+ * After a failed core init: stop everything that could touch the core,
+ * which may be in reset now, and leave the device without a current MAC.
+ * "ifconfig wlan0 down up" tries again, see bwn_init().
+ */
+static void
+bwn_fail_stop(struct bwn_softc *sc, struct bwn_mac *mac)
+{
+
+	BWN_ASSERT_LOCKED(sc);
+	if (mac->mac_status >= BWN_MAC_STATUS_STARTED)
+		bwn_core_stop(mac);
+	if (mac->mac_status >= BWN_MAC_STATUS_INITED)
+		bwn_core_exit(mac);
+	sc->sc_curmac = NULL;
+	callout_stop(&sc->sc_rfswitch_ch);
+	callout_stop(&sc->sc_led_blink_ch);
+	callout_stop(&sc->sc_task_ch);
+	sc->sc_led_blinking = 0;
+	sc->sc_flags &= ~BWN_FLAG_RUNNING;
+	sc->sc_watchdog_timer = 0;
+	bwn_snd_flush(sc, NULL);
 }
 
 static void
@@ -5120,7 +5172,7 @@ bwn_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 	struct ieee80211com *ic= vap->iv_ic;
 	enum ieee80211_state ostate = vap->iv_state;
 	struct bwn_softc *sc = ic->ic_softc;
-	struct bwn_mac *mac = sc->sc_curmac;
+	struct bwn_mac *mac;
 	int error;
 
 	DPRINTF(sc, BWN_DEBUG_STATE, "%s: %s -> %s\n", __func__,
@@ -5132,6 +5184,13 @@ bwn_newstate(struct ieee80211vap *vap, enum ieee80211_state nstate, int arg)
 		return (error);
 
 	BWN_LOCK(sc);
+
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_INITED);
+	if (mac == NULL) {
+		/* The next bwn_init() sets the core up from scratch. */
+		BWN_UNLOCK(sc);
+		return (error);
+	}
 
 	bwn_led_newstate(mac, nstate);
 
@@ -5657,7 +5716,7 @@ bwn_hwreset(void *arg, int npending)
 out:
 	if (error) {
 		device_printf(sc->sc_dev, "%s: failed (%d)\n", __func__, error);
-		sc->sc_curmac = NULL;
+		bwn_fail_stop(sc, mac);
 	}
 	BWN_UNLOCK(sc);
 }
@@ -7895,11 +7954,13 @@ static void
 bwn_rfswitch(void *arg)
 {
 	struct bwn_softc *sc = arg;
-	struct bwn_mac *mac = sc->sc_curmac;
+	struct bwn_mac *mac;
 	int cur = 0, prev = 0;
 
-	KASSERT(mac->mac_status >= BWN_MAC_STATUS_STARTED,
-	    ("%s: invalid MAC status %d", __func__, mac->mac_status));
+	/* bwn_init() starts this callout again. */
+	mac = bwn_curmac(sc, BWN_MAC_STATUS_STARTED);
+	if (mac == NULL)
+		return;
 
 	if (mac->mac_phy.rev >= 3 || mac->mac_phy.type == BWN_PHYTYPE_LP
 	    || mac->mac_phy.type == BWN_PHYTYPE_N) {
