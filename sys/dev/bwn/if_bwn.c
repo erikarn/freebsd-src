@@ -1414,7 +1414,9 @@ bwn_attach_core(struct bwn_mac *mac)
 	    sc->sc_board_info.board_devid != PCI_DEVID_BCM4318_D11DUAL &&
 	    sc->sc_board_info.board_devid != PCI_DEVID_BCM4306_D11DUAL &&
 	    sc->sc_board_info.board_devid != PCI_DEVID_BCM4321_D11N &&
-	    sc->sc_board_info.board_devid != PCI_DEVID_BCM4322_D11N) {
+	    sc->sc_board_info.board_devid != PCI_DEVID_BCM4322_D11N &&
+	    sc->sc_board_info.board_devid != PCI_DEVID_BCM43224_D11N &&
+	    sc->sc_board_info.board_devid != PCI_DEVID_BCM43224_D11N_ID_VEN1) {
 		have_a = have_bg = 0;
 		if (mac->mac_phy.type == BWN_PHYTYPE_A)
 			have_a = 1;
