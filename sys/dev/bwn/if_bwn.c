@@ -163,6 +163,7 @@ static struct ieee80211vap *bwn_vap_create(struct ieee80211com *,
 		    const uint8_t [IEEE80211_ADDR_LEN]);
 static void	bwn_vap_delete(struct ieee80211vap *);
 static void	bwn_stop(struct bwn_softc *);
+static void	bwn_snd_flush(struct bwn_softc *, struct ieee80211vap *);
 static int	bwn_core_forceclk(struct bwn_mac *, bool);
 static int	bwn_core_init(struct bwn_mac *);
 static void	bwn_core_start(struct bwn_mac *);
@@ -2091,6 +2092,12 @@ static void
 bwn_vap_delete(struct ieee80211vap *vap)
 {
 	struct bwn_vap *bvp = BWN_VAP(vap);
+	struct bwn_softc *sc = vap->iv_ic->ic_softc;
+
+	/* Frames still on the send queue hold references to our nodes. */
+	BWN_LOCK(sc);
+	bwn_snd_flush(sc, vap);
+	BWN_UNLOCK(sc);
 
 	ieee80211_ratectl_deinit(vap);
 	ieee80211_vap_detach(vap);
@@ -2160,6 +2167,44 @@ bwn_stop(struct bwn_softc *sc)
 	sc->sc_rf_enabled = 0;
 
 	sc->sc_flags &= ~BWN_FLAG_RUNNING;
+
+	/* Frames held back because the ring was full must not go out later. */
+	bwn_snd_flush(sc, NULL);
+}
+
+/*
+ * Drop the frames on the software send queue: all of them, or those of
+ * one vap.  Each frame holds a node reference.  Like ieee80211_drain_ifq(),
+ * free the reference and the frame but run no TX callback: this is called
+ * with the driver lock held, and a callback may take the net80211 lock
+ * (ieee80211_new_state()), whose holders can be waiting for ours.
+ */
+static void
+bwn_snd_flush(struct bwn_softc *sc, struct ieee80211vap *vap)
+{
+	struct ieee80211_node *ni;
+	struct mbufq keep;
+	struct mbuf *m;
+
+	BWN_ASSERT_LOCKED(sc);
+
+	mbufq_init(&keep, INT_MAX);
+	while ((m = mbufq_dequeue(&sc->sc_snd)) != NULL) {
+		ni = (struct ieee80211_node *)m->m_pkthdr.rcvif;
+		if (vap != NULL && ni != NULL && ni->ni_vap != vap) {
+			mbufq_enqueue(&keep, m);
+			continue;
+		}
+		if (ni != NULL) {
+			if_inc_counter(ni->ni_vap->iv_ifp,
+			    IFCOUNTER_OERRORS, 1);
+			m->m_pkthdr.rcvif = NULL;
+			ieee80211_free_node(ni);
+		}
+		m_freem(m);
+	}
+	while ((m = mbufq_dequeue(&keep)) != NULL)
+		mbufq_enqueue(&sc->sc_snd, m);
 }
 
 static void
