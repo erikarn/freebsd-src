@@ -3899,7 +3899,6 @@ const int16_t *bwn_ntab_get_rf_pwr_offset_table(struct bwn_mac *mac)
 struct bwn_nphy_gain_ctl_workaround_entry *bwn_nphy_get_gain_ctl_workaround_ent(
 	struct bwn_mac *mac, bool ghz5, bool ext_lna)
 {
-	struct ieee80211com *ic = &mac->mac_sc->sc_ic;
 	struct bwn_softc *sc = mac->mac_sc;
 	struct bwn_phy *phy = &mac->mac_phy;
 	struct bwn_nphy_gain_ctl_workaround_entry *e;
@@ -3956,12 +3955,7 @@ struct bwn_nphy_gain_ctl_workaround_entry *bwn_nphy_get_gain_ctl_workaround_ent(
 			e->init_gain &= ~0x4000;
 		}
 	} else {
-		if (phy->rev >= 6) {
-			/* XXX 40MHz HT only? No static-40MHz? */
-			if (phy->rf_rev == 11 &&
-			    IEEE80211_IS_CHAN_HT40(ic->ic_curchan))
-				e->crsminu = 0x2d;
-		} else if (phy->rev == 4 && ext_lna) {
+		if (phy->rev == 4 && ext_lna) {
 			e->rfseq_init[0] &= ~0x4000;
 			e->rfseq_init[1] &= ~0x4000;
 			e->rfseq_init[2] &= ~0x4000;

@@ -2685,7 +2685,17 @@ static void bwn_nphy_gain_ctl_workarounds_rev3(struct bwn_mac *mac)
 
 	BWN_PHY_SETMASK(mac, BWN_NPHY_CRSMINPOWER0, 0xFF00, e->crsmin);
 	BWN_PHY_SETMASK(mac, BWN_NPHY_CRSMINPOWERL0, 0xFF00, e->crsminl);
-	BWN_PHY_SETMASK(mac, BWN_NPHY_CRSMINPOWERU0, 0xFF00, e->crsminu);
+	/*
+	 * Radio 2056 rev 11 (BCM43224 B0) on 5 GHz: brcmsmac uses 0x2d at
+	 * 20 MHz and the table value (0x24) at 40 MHz.  Decide it here, at
+	 * each call, instead of changing the shared table entry.
+	 */
+	if (ghz5 && mac->mac_phy.rev >= 6 && mac->mac_phy.rf_rev == 11 &&
+	    !bwn_is_40mhz(mac))
+		BWN_PHY_SETMASK(mac, BWN_NPHY_CRSMINPOWERU0, 0xFF00, 0x2d);
+	else
+		BWN_PHY_SETMASK(mac, BWN_NPHY_CRSMINPOWERU0, 0xFF00,
+		    e->crsminu);
 	BWN_PHY_WRITE(mac, BWN_NPHY_C1_NBCLIPTHRES, e->nbclip);
 	BWN_PHY_WRITE(mac, BWN_NPHY_C2_NBCLIPTHRES, e->nbclip);
 	BWN_PHY_SETMASK(mac, BWN_NPHY_C1_CLIPWBTHRES,
